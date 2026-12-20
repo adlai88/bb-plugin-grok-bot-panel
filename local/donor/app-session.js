@@ -192,7 +192,23 @@ function decryptAppSecret(encrypted, { platform, home, env, getKeychainPassword,
 }
 
 
-function readKeychainPassword(platform = process.platform) {
+// The Safe Storage password never changes while Grok Bot stays installed, so read it from the
+// OS keychain once per process. Without this, every decrypt (token, team, gateway) on every panel
+// call ran `security` again, and macOS showed one password prompt per call.
+const keychainPasswordCache = new Map();
+
+export function clearKeychainPasswordCache() {
+  keychainPasswordCache.clear();
+}
+
+export function readKeychainPassword(platform = process.platform, read = readKeychainPasswordUncached) {
+  if (keychainPasswordCache.has(platform)) return keychainPasswordCache.get(platform);
+  const password = read(platform);
+  if (password) keychainPasswordCache.set(platform, password);
+  return password;
+}
+
+function readKeychainPasswordUncached(platform = process.platform) {
   if (platform === "linux") {
     return execFileSync(
       "secret-tool",
@@ -282,9 +298,15 @@ export function loadGrokBotAppCredentials({
       ? LINUX_BASIC_TEXT_PASSWORD : getKeychainPassword(platform);
     return decryptSafeStorageString(encrypted, password, platform);
   };
-  const accessToken = decrypt(encryptedToken).trim();
+  let accessToken, teamId;
   const encryptedTeam = selected.account["cursor-selected-team-id"];
-  const teamId = encryptedTeam == null ? undefined : decrypt(encryptedTeam);
+  try {
+    accessToken = decrypt(encryptedToken).trim();
+    teamId = encryptedTeam == null ? undefined : decrypt(encryptedTeam);
+  } catch (error) {
+    clearKeychainPasswordCache();
+    throw error;
+  }
   if (!accessToken) {
     throw new GrokBotGatewaySessionError("INCOMPLETE_CREDENTIALS", "Grok Bot active account has no access token.");
   }
@@ -310,7 +332,13 @@ export function loadGrokBotGatewaySession({
 
   const wrapped = JSON.parse(readFileSync(path, "utf8"));
   const encrypted = encryptedPayload(wrapped);
-  const clear = decryptAppSecret(encrypted, { platform, home, env: effectiveEnv, getKeychainPassword, unprotectData });
+  let clear;
+  try {
+    clear = decryptAppSecret(encrypted, { platform, home, env: effectiveEnv, getKeychainPassword, unprotectData });
+  } catch (error) {
+    clearKeychainPasswordCache();
+    throw error;
+  }
   const descriptor = JSON.parse(clear);
   if (!descriptor.baseUrl || !descriptor.token) {
     throw new GrokBotGatewaySessionError(
