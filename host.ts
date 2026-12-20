@@ -9,6 +9,7 @@ import { connect, scopeOf, bots, entries, send, usage, respondApproval, respondW
 import { docxHtml, docxText, pptxHtml, xlsxHtml } from './local/office';
 import { markdownHtml } from './local/markdown';
 import { messages } from './messages';
+import { bbFromWorkerPath } from './local/bb-cli';
 import { grokBotActiveAccountKey, grokBotGatewayDescriptorPath } from './local/donor/app-session.js';
 
 function run(bin: string, args: string[], signal: AbortSignal): Promise<string> {
@@ -47,6 +48,8 @@ async function bbCommand(): Promise<string> {
   if (cachedBb) return cachedBb;
   const env = (process.env.BB_CLI || '').trim();
   if (env) return (cachedBb = env);
+  const own = bbFromWorkerPath(process.argv[1]);
+  if (own) return (cachedBb = own);
   const finder = platform() === 'win32' ? 'where' : 'which';
   const out = await run(finder, ['bb'], AbortSignal.timeout(3000)).catch(() => '');
   const first = out.split(/\r?\n/).map(line => line.trim()).find(Boolean);
