@@ -46,11 +46,14 @@ async function requireDesktop(signal: AbortSignal): Promise<void> {
 let cachedBb: { bbCommand: string; bbDataDir?: string } | null = null;
 async function bbCommand(): Promise<{ bbCommand: string; bbDataDir?: string }> {
   if (cachedBb) return cachedBb;
+  // Prefer the install's public CLI (npm/bin/bb): with BB_DATA_DIR alone it reaches the right
+  // server from any shell. BB_CLI may point at the host daemon's internal CLI, which also needs
+  // the daemon's session environment and fails ("Thread not found") from Grok's terminal.
+  const own = bbFromWorkerPath(process.argv[1]);
+  if (own) return (cachedBb = { bbCommand: own.cli, bbDataDir: own.dataDir });
   const env = (process.env.BB_CLI || '').trim();
   const dataDir = (process.env.BB_DATA_DIR || '').trim();
   if (env) return (cachedBb = { bbCommand: env, ...(dataDir ? { bbDataDir: dataDir } : {}) });
-  const own = bbFromWorkerPath(process.argv[1]);
-  if (own) return (cachedBb = { bbCommand: own.cli, bbDataDir: own.dataDir });
   const finder = platform() === 'win32' ? 'where' : 'which';
   const out = await run(finder, ['bb'], AbortSignal.timeout(3000)).catch(() => '');
   const first = out.split(/\r?\n/).map(line => line.trim()).find(Boolean);
