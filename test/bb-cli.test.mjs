@@ -7,7 +7,7 @@ const worker = "/Users/me/.bb-machines/example.getbb.app/npm/lib/node_modules/bb
 test("uses the CLI of the install that launched the worker", () => {
   const seen = [];
   const got = bbFromWorkerPath(worker, (p) => { seen.push(p); return p.endsWith("/npm/bin/bb"); });
-  assert.equal(got, "/Users/me/.bb-machines/example.getbb.app/npm/bin/bb");
+  assert.deepEqual(got, { cli: "/Users/me/.bb-machines/example.getbb.app/npm/bin/bb", dataDir: "/Users/me/.bb-machines/example.getbb.app" });
 });
 
 test("returns null when the worker path is not a BB install", () => {

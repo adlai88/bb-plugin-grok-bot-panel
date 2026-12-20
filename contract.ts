@@ -56,7 +56,7 @@ export type Usage = z.infer<typeof usageShape>;
 
 export const hostContract = defineRpcContract({
   desktopOpen: {input:z.object({}).strict(),output:z.literal(true)},
-  info: {input:z.object({}).strict(),output:z.object({platform:z.string().min(1).max(32),bbCommand:z.string().min(1).max(1024)}).strict()},
+  info: {input:z.object({}).strict(),output:z.object({platform:z.string().min(1).max(32),bbCommand:z.string().min(1).max(1024),bbDataDir:z.string().min(1).max(1024).optional()}).strict()},
   session: {input:z.object({}).strict(),output:z.object({scope:z.string()}).strict()},
   roster: {input:z.object({}).strict(),output:z.object({scope:z.string(),bots:z.array(bot)}).strict()},
   transcript: {input:z.object({botId,name:z.string().min(1).max(200),limit,root}).strict(),output:z.object({rows:z.array(message),activity}).strict()},

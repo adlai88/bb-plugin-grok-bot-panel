@@ -43,17 +43,18 @@ async function requireDesktop(signal: AbortSignal): Promise<void> {
   if (!running) throw new Error('Open the Grok Bot desktop app on the configured machine, then retry.');
 }
 
-let cachedBb: string | null = null;
-async function bbCommand(): Promise<string> {
+let cachedBb: { bbCommand: string; bbDataDir?: string } | null = null;
+async function bbCommand(): Promise<{ bbCommand: string; bbDataDir?: string }> {
   if (cachedBb) return cachedBb;
   const env = (process.env.BB_CLI || '').trim();
-  if (env) return (cachedBb = env);
+  const dataDir = (process.env.BB_DATA_DIR || '').trim();
+  if (env) return (cachedBb = { bbCommand: env, ...(dataDir ? { bbDataDir: dataDir } : {}) });
   const own = bbFromWorkerPath(process.argv[1]);
-  if (own) return (cachedBb = own);
+  if (own) return (cachedBb = { bbCommand: own.cli, bbDataDir: own.dataDir });
   const finder = platform() === 'win32' ? 'where' : 'which';
   const out = await run(finder, ['bb'], AbortSignal.timeout(3000)).catch(() => '');
   const first = out.split(/\r?\n/).map(line => line.trim()).find(Boolean);
-  return (cachedBb = first || 'bb');
+  return (cachedBb = { bbCommand: first || 'bb' });
 }
 
 // Cheap local fingerprint of the desktop session. A changed account or a rewritten
@@ -88,7 +89,7 @@ export default experimental_defineHostEntry({
   contract: hostContract,
   handlers: {
     async desktopOpen(_, { signal }) { await requireDesktop(signal); return true as const; },
-    async info() { return { platform: platform(), bbCommand: await bbCommand() }; },
+    async info() { return { platform: platform(), ...(await bbCommand()) }; },
     async session(_, { signal }) { return { scope: (await current(signal)).scope }; },
     async roster(_, { signal }) {
       const { key, scope, session } = await current(signal);

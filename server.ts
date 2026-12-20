@@ -101,7 +101,8 @@ export default function plugin(bb: BbPluginApi) {
     let returnReply=prefs.returnReplies==='always';
     const reference=randomUUID();
     const mode=prefs.replyMode==='steer'?'steer':'queue';
-    const cli=prefs.returnReplies==='never'?'bb':await host.call('info',{}, {hostId,signal}).then(i=>/[\s]/.test(i.bbCommand)?`"${i.bbCommand}"`:i.bbCommand).catch(()=>'bb');
+    const q=(v:string)=>/[\s"$`\\]/.test(v)?`'${v.replace(/'/g,`'\\''`)}'`:v;
+    const cli=prefs.returnReplies==='never'?'bb':await host.call('info',{}, {hostId,signal}).then(i=>(i.bbDataDir?`BB_DATA_DIR=${q(i.bbDataDir)} `:'')+q(i.bbCommand)).catch(()=>'bb');
     const instructions=[
       'Return your reply once from the connected machine running BB. Use Grok Bot Desktop’s local command execution on that machine, not the Grok cloud VM. Respect its command approval prompt.',
       'In that machine’s terminal, pass your complete reply as plain text on stdin to:',
