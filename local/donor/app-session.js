@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { KEYCHAIN_BLOCKED, KEYCHAIN_WAITING } from "../keychain-messages.js";
 
 // Chromium OSCrypt: "v10" = fixed password (macOS: the Keychain password; Linux: "peanuts"),
 // "v11" = Linux Secret Service password. macOS stretches with 1003 PBKDF2 rounds, Linux with 1.
@@ -208,6 +209,55 @@ export function readKeychainPassword(platform = process.platform, read = readKey
   return password;
 }
 
+// macOS may show a password prompt for this read. The marker is written before asking and removed
+// only on success, so a denied or ignored prompt stays answered even if BB restarts this process.
+const keychainMarker = () => join(tmpdir(), "grok-bot-panel-keychain-blocked");
+let pendingUnlock = null;
+
+function readMacKeychain() {
+  return new Promise((resolve, reject) => {
+    execFile(
+      "/usr/bin/security",
+      ["find-generic-password", "-w", "-s", "Grok Bot Safe Storage"],
+      { encoding: "utf8" },
+      (error, stdout) => error ? reject(error) : resolve(stdout.trimEnd()),
+    );
+  });
+}
+
+// Fill the password cache without blocking the process. Callers share one prompt and stop waiting
+// after waitMs; the prompt stays open and a later call picks up the answer. Only retry (an explicit
+// Reconnect) asks again after a failure.
+export async function unlockKeychain({ platform = process.platform, retry = false, read = readMacKeychain, waitMs = 2000 } = {}) {
+  if (platform !== "darwin" || keychainPasswordCache.has(platform)) return;
+  if (!pendingUnlock) {
+    if (!retry && existsSync(keychainMarker())) throw new Error(KEYCHAIN_BLOCKED);
+    writeFileSync(keychainMarker(), "");
+    pendingUnlock = read().then((password) => {
+      if (!password) throw new Error("Empty keychain password.");
+      keychainPasswordCache.set(platform, password);
+      rmSync(keychainMarker(), { force: true });
+    }).catch(() => {
+      throw new Error(KEYCHAIN_BLOCKED);
+    }).finally(() => { pendingUnlock = null; });
+  }
+  let timer;
+  const waiting = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(KEYCHAIN_WAITING)), waitMs);
+  });
+  try {
+    await Promise.race([pendingUnlock, waiting]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// A password that cannot decrypt is dropped. On macOS, wait for Reconnect before reading again;
+// otherwise every poll could prompt.
+function rejectKeychainPassword(platform) {
+  if (keychainPasswordCache.delete(platform) && platform === "darwin") writeFileSync(keychainMarker(), "");
+}
+
 function readKeychainPasswordUncached(platform = process.platform) {
   if (platform === "linux") {
     return execFileSync(
@@ -216,11 +266,8 @@ function readKeychainPasswordUncached(platform = process.platform) {
       { encoding: "utf8" },
     ).trimEnd();
   }
-  return execFileSync(
-    "/usr/bin/security",
-    ["find-generic-password", "-w", "-s", "Grok Bot Safe Storage"],
-    { encoding: "utf8" },
-  ).trimEnd();
+  // macOS reads go through unlockKeychain, which can prompt without blocking.
+  throw new Error(KEYCHAIN_BLOCKED);
 }
 
 function unprotectWithDpapi(blob) {
@@ -304,7 +351,7 @@ export function loadGrokBotAppCredentials({
     accessToken = decrypt(encryptedToken).trim();
     teamId = encryptedTeam == null ? undefined : decrypt(encryptedTeam);
   } catch (error) {
-    clearKeychainPasswordCache();
+    rejectKeychainPassword(platform);
     throw error;
   }
   if (!accessToken) {
@@ -336,7 +383,7 @@ export function loadGrokBotGatewaySession({
   try {
     clear = decryptAppSecret(encrypted, { platform, home, env: effectiveEnv, getKeychainPassword, unprotectData });
   } catch (error) {
-    clearKeychainPasswordCache();
+    rejectKeychainPassword(platform);
     throw error;
   }
   const descriptor = JSON.parse(clear);

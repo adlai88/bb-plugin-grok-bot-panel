@@ -10,6 +10,7 @@ import { Spinner } from './local/spinner';
 import { markdownHtml } from './local/markdown';
 import { deriveAnswers } from './local/answers';
 import { parseDelimited } from './local/csv';
+import { KEYCHAIN_BLOCKED } from './local/keychain-messages.js';
 import { PlusGlyph, RefreshGlyph, SearchGlyph, SendGlyph } from './components/ui/glyphs';
 import './conversation.css';
 
@@ -27,6 +28,14 @@ function Avatar({bot,size=32}:{bot:Bot;size?:number}) {
   const named = bot.avatarColor ? AVATAR_COLORS[bot.avatarColor.toLowerCase()] : undefined;
   const color = bot.avatarColor && /^#[0-9a-f]{6}$/i.test(bot.avatarColor) ? bot.avatarColor : named ?? '#3a3a3a';
   return <span className="gb-avatar" style={{width:size,height:size,['--gb-av' as string]:color} as unknown as CSSProperties} aria-hidden="true">{bot.name.trim().charAt(0).toUpperCase()||'?'}</span>;
+}
+// After a denied keychain prompt, only this button may ask macOS again.
+function RetryButton({error,threadId,disabled,onRetry}:{error:string;threadId:string;disabled?:boolean;onRetry:()=>void}) {
+  const rpc = useRpc<typeof rpcContract>();
+  const blocked = error.includes(KEYCHAIN_BLOCKED);
+  // The refresh reports the outcome, including a prompt that is still open.
+  const reconnect = () => rpc.call('reconnect',{threadId}).catch(()=>undefined).then(onRetry);
+  return <Button size="sm" variant="outline" disabled={disabled} onClick={()=>{if(blocked)void reconnect();else onRetry();}}>{blocked?'Reconnect':'Retry'}</Button>;
 }
 function LinkedPanel({threadId}: {threadId: string}) {
   const rpc = useRpc<typeof rpcContract>();
@@ -143,7 +152,7 @@ function LinkedPanel({threadId}: {threadId: string}) {
       </div>}
       </div>
     </header>
-    {error && <div role="alert" className="gb-alert">{error} <Button size="sm" variant="outline" disabled={busy} onClick={()=>refresh(n=>n+1)}>Retry</Button></div>}
+    {error && <div role="alert" className="gb-alert">{error} <RetryButton error={error} threadId={threadId} disabled={busy} onRetry={()=>refresh(n=>n+1)}/></div>}
     {bot===undefined && !error && <p className="gb-notice"><Spinner label="Loading link…"/></p>}
     {picker && <div className="gb-picker" role="group" aria-label="Choose a Grok Bot" ref={pickerBox}>
       {roster===null && !error && <p className="gb-notice"><Spinner label="Loading Bots…"/></p>}
@@ -402,7 +411,7 @@ function Conversation({threadId,bot,changing,search,setSearch,pulse}:{threadId:s
       <button type="button" onClick={()=>setSearch(null)}>Close</button></div>
       <small role="status">{rows && needle ? `${visibleRows?.length ?? 0} of ${rows.length} messages · ` : ''}Latest 200 entries only</small>
     </div>}
-    {loadError&&<div role="alert">{loadError} <Button size="sm" variant="outline" onClick={()=>refresh(n=>n+1)}>Retry</Button></div>}
+    {loadError&&<div role="alert">{loadError} <RetryButton error={loadError} threadId={threadId} onRetry={()=>refresh(n=>n+1)}/></div>}
     <div ref={scroll} onScroll={e=>{const d=e.currentTarget;atEnd.current=d.scrollHeight-d.clientHeight-d.scrollTop<40;}} className="gb-feed" aria-label="Recent messages"><div className="gb-flow">
       {visibleRows?.map(m=><MessageRow key={m.id} m={m} decide={decideApproval} onWidget={(entryId,value)=>{void rpc.call('setAnswer',{threadId,botId:bot.id,entryId,value}).catch(()=>{});setAnswers(prev=>{const next={...prev,[entryId]:value};try{localStorage.setItem(answersKey,JSON.stringify(next));}catch{}return next;});void rpc.call('respondWidget',{threadId,botId:bot.id,entryId,value}).then(()=>{notify('Answer sent.');refresh(n=>n+1);}).catch(e=>notify(`Marked here, but BB could not deliver it: ${errorText(e)}`));}} answer={answers[m.id] ?? derivedAnswers[m.id]} openText={text=>setViewer({text})} openImage={(src,alt,name)=>setViewer({src,alt,name})} openFile={(name,alt,href)=>setViewer({file:{name,...(alt?{alt}:{}),...(href?{href}:{})}})} onExpire={()=>refresh(n=>n+1)} insert={text=>{composer.insert(text,{at:'end',block:true});notify('Inserted into the BB draft. Not sent.');}}/>)}
       {!visibleRows?.length&&!loadError&&<p className="gb-notice">{rows?(needle?'No matches in recent messages.':'No recent messages.'):<Spinner label="Loading messages…"/>}</p>}

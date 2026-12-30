@@ -10,7 +10,7 @@ import { docxHtml, docxText, pptxHtml, xlsxHtml } from './local/office';
 import { markdownHtml } from './local/markdown';
 import { messages } from './messages';
 import { bbFromWorkerPath } from './local/bb-cli';
-import { grokBotActiveAccountKey, grokBotGatewayDescriptorPath } from './local/donor/app-session.js';
+import { grokBotActiveAccountKey, grokBotGatewayDescriptorPath, unlockKeychain } from './local/donor/app-session.js';
 
 function run(bin: string, args: string[], signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -93,6 +93,7 @@ export default experimental_defineHostEntry({
   handlers: {
     async desktopOpen(_, { signal }) { await requireDesktop(signal); return true as const; },
     async info() { return { platform: platform(), ...(await bbCommand()) }; },
+    async reconnect() { await unlockKeychain({ retry: true }); return true as const; },
     async session(_, { signal }) { return { scope: (await current(signal)).scope }; },
     async roster(_, { signal }) {
       const { key, scope, session } = await current(signal);

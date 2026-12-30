@@ -9,7 +9,7 @@ import {
 } from './donor/headers.js';
 import {
   grokBotActiveAccountKey, hasGrokBotAppCredentials, hasGrokBotGatewaySession,
-  loadGrokBotAppCredentials, loadGrokBotGatewaySession,
+  loadGrokBotAppCredentials, loadGrokBotGatewaySession, unlockKeychain,
 } from './donor/app-session.js';
 import { assertAllowedCredentialUrl, redactSecrets } from './donor/url-policy.js';
 import type { Activity, Bot, Usage } from '../contract';
@@ -187,6 +187,10 @@ export async function connect({ signal, appSessionOptions }: { signal?: AbortSig
   assertGatewayActive(signal);
   const override = gatewayOverride();
   if (override) return override;
+  if (!appSessionOptions?.getKeychainPassword && hasSession()) {
+    try { await unlockKeychain(); }
+    catch (error) { if (!(process.env.CURSOR_ACCESS_TOKEN || '').trim()) throw error; }
+  }
   const fromApp = sessionFromApp(appSessionOptions);
   if (fromApp) {
     let accountKey: string | null = null;

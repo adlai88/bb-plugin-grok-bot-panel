@@ -236,6 +236,10 @@ export default function plugin(bb: BbPluginApi) {
       await host.call('respondApproval',{botId,entryId,requestId,kind,decision,expectedScope:scope},{hostId,signal:ctx.experimental_signal});
       return {delivered:true as const};
     },
+    async reconnect(_, ctx) {
+      const {hostId}=await configured();
+      return host.call('reconnect',{}, {hostId,signal:ctx.experimental_signal});
+    },
     async usage(_, ctx) {
       const {hostId}=await configured();
       return host.call('usage',{}, {hostId,signal:ctx.experimental_signal});
