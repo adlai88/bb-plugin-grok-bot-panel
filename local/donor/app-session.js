@@ -37,7 +37,9 @@ function encryptedPayload(wrapped) {
         "Grok Bot gateway descriptor has no saved gateway entries.",
       );
     }
-    if (entries.length > 1) {
+    // Grok Bot can keep an expired gateway beside the fresh one: use the last saved.
+    entries.sort((a, b) => (b?.savedAtMs ?? 0) - (a?.savedAtMs ?? 0));
+    if (entries.length > 1 && (entries[0]?.savedAtMs ?? 0) === (entries[1]?.savedAtMs ?? 0)) {
       throw new GrokBotGatewaySessionError(
         "AMBIGUOUS_ENTRIES",
         "Grok Bot gateway descriptor has multiple saved gateway entries and no active entry selection.",
